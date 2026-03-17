@@ -21,39 +21,57 @@ const getLocationErrorMessage = (error) => {
   }
 };
 
+const mapPositionToLocation = (position) => ({
+  latitude: position.coords.latitude,
+  longitude: position.coords.longitude,
+  accuracy: position.coords.accuracy
+});
+
+const getResolvedLocationErrorMessage = (error) => {
+  if (typeof error?.code === "number") {
+    return getLocationErrorMessage(error);
+  }
+
+  return error?.message || "Unable to read your location.";
+};
+
+export const requestCurrentLocation = () =>
+  new Promise((resolve, reject) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      reject(new Error("Geolocation is not supported by this browser."));
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        resolve(mapPositionToLocation(position));
+      },
+      (error) => {
+        reject(new Error(getLocationErrorMessage(error)));
+      },
+      GEOLOCATION_OPTIONS
+    );
+  });
+
 export const useLocation = (shopLocation) => {
   const [location, setLocation] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const updateLocation = (position) => {
-    setLocation({
-      latitude: position.coords.latitude,
-      longitude: position.coords.longitude,
-      accuracy: position.coords.accuracy
-    });
+  const updateLocation = (nextLocation) => {
+    setLocation(nextLocation);
     setLoading(false);
     setError("");
   };
 
   const updateLocationError = (geoError) => {
-    setError(getLocationErrorMessage(geoError));
+    setError(getResolvedLocationErrorMessage(geoError));
     setLoading(false);
   };
 
   const refreshLocation = () => {
-    if (!navigator.geolocation) {
-      setError("Geolocation is not supported by this browser.");
-      setLoading(false);
-      return;
-    }
-
     setLoading(true);
-    navigator.geolocation.getCurrentPosition(
-      updateLocation,
-      updateLocationError,
-      GEOLOCATION_OPTIONS
-    );
+    requestCurrentLocation().then(updateLocation).catch(updateLocationError);
   };
 
   useEffect(() => {
@@ -66,7 +84,9 @@ export const useLocation = (shopLocation) => {
     refreshLocation();
 
     const watchId = navigator.geolocation.watchPosition(
-      updateLocation,
+      (position) => {
+        updateLocation(mapPositionToLocation(position));
+      },
       updateLocationError,
       GEOLOCATION_OPTIONS
     );

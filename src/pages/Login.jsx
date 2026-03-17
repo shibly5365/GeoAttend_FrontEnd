@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 
 import { useAuth } from "../context/AuthContext";
 import { useShopConfig } from "../context/ShopConfigContext";
+import { requestCurrentLocation } from "../hooks/useLocation";
 import { extractApiError, loginUser } from "../services/api";
 
 export default function Login() {
@@ -16,6 +17,11 @@ export default function Login() {
     userId: ""
   });
   const [submitting, setSubmitting] = useState(false);
+  const [requestingLocation, setRequestingLocation] = useState(false);
+  const [locationReady, setLocationReady] = useState(false);
+  const [locationMessage, setLocationMessage] = useState(
+    "Turn on location access before signing in so the attendance dashboard can verify your GPS."
+  );
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -31,8 +37,40 @@ export default function Login() {
     }));
   };
 
+  const ensureLocationAccess = async (forceRequest = false) => {
+    if (locationReady && !forceRequest) {
+      return true;
+    }
+
+    setRequestingLocation(true);
+
+    try {
+      await requestCurrentLocation();
+      setLocationReady(true);
+      setLocationMessage("Location access is ready. You can continue to the dashboard.");
+      return true;
+    } catch (error) {
+      const nextMessage =
+        error.message ||
+        "Location access is required to continue. Please turn on location and try again.";
+
+      setLocationReady(false);
+      setLocationMessage(nextMessage);
+      toast.error(nextMessage);
+      return false;
+    } finally {
+      setRequestingLocation(false);
+    }
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
+    const hasLocationAccess = await ensureLocationAccess(true);
+
+    if (!hasLocationAccess) {
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -148,8 +186,40 @@ export default function Login() {
                 />
               </div>
 
-              <button className="button-primary w-full" disabled={submitting} type="submit">
-                {submitting ? "Signing in..." : "Continue to Dashboard"}
+              <div
+                className={`rounded-[24px] border px-4 py-4 text-sm ${
+                  locationReady
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                    : "border-amber-200 bg-amber-50 text-amber-800"
+                }`}
+              >
+                <p className="font-semibold">
+                  {locationReady ? "Location access ready" : "Location access required"}
+                </p>
+                <p className="mt-2 leading-6">{locationMessage}</p>
+
+                {!locationReady ? (
+                  <button
+                    className="button-secondary mt-4"
+                    disabled={requestingLocation || submitting}
+                    onClick={ensureLocationAccess}
+                    type="button"
+                  >
+                    {requestingLocation ? "Requesting location..." : "Turn On Location"}
+                  </button>
+                ) : null}
+              </div>
+
+              <button
+                className="button-primary w-full"
+                disabled={submitting || requestingLocation}
+                type="submit"
+              >
+                {submitting
+                  ? "Signing in..."
+                  : requestingLocation
+                    ? "Requesting location..."
+                    : "Continue to Dashboard"}
               </button>
             </form>
           </div>
